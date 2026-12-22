@@ -1,0 +1,39 @@
+name: Publish articles
+description: Writes new articles for the site checked out in the workspace
+
+inputs:
+  count:
+    default: '1'
+  dry_run:
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - shell: bash
+      run: pip install -q anthropic requests PyNaCl pillow
+
+    - shell: bash
+      env:
+        COUNT: ${{ inputs.count }}
+        DRY_RUN: ${{ inputs.dry_run }}
+        PUBLISHER: ${{ github.action_path }}
+      run: |
+        if [ "$DRY_RUN" = "true" ]; then
+          python "$PUBLISHER/publish.py" --site "$SITE_NAME" --count "$COUNT" --dry-run
+          exit 0
+        fi
+        python "$PUBLISHER/publish.py" --site "$SITE_NAME" --count "$COUNT"
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        git pull --rebase origin main
+        python "$PUBLISHER/affiliate_links.py"
+        git add content/posts/
+        if ! git diff --staged --quiet; then
+          git commit -m "feat: add affiliate recommendations to new articles"
+          git push
+        fi

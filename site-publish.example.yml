@@ -1,0 +1,42 @@
+name: Publish Articles
+
+# The publisher is shared by all sites: https://github.com/peacoat-sites/pipeline
+on:
+  schedule:
+    - cron: '58 18 * * 2,4,6'
+  workflow_dispatch:
+    inputs:
+      count:
+        description: 'Articles to publish'
+        required: false
+        default: '1'
+      dry_run:
+        description: 'Check the setup without publishing'
+        type: boolean
+        default: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      SITE_NAME: ${{ vars.SITE_NAME }}
+      PORTFOLIO_ORG: ${{ vars.PORTFOLIO_ORG }}
+      SITES_CONFIG: ${{ secrets.SITES_CONFIG }}
+      PIPELINE_TOKEN: ${{ secrets.PIPELINE_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      ANTHROPIC_MONTHLY_BUDGET: ${{ secrets.ANTHROPIC_MONTHLY_BUDGET }}
+      GOOGLE_ACCESS_TOKEN: ${{ secrets.GOOGLE_ACCESS_TOKEN }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GSC_INDEXING_TOKEN: ${{ secrets.GSC_INDEXING_TOKEN }}
+      AMAZON_TRACKING_ID: ${{ secrets.AMAZON_TRACKING_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PIPELINE_TOKEN }}
+          fetch-depth: 0
+
+      - uses: peacoat-sites/pipeline@live
+        with:
+          count: ${{ inputs.count || '1' }}
+          dry_run: ${{ inputs.dry_run || false }}
