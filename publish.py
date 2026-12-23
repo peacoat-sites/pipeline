@@ -49,6 +49,10 @@ SITE_CFG = json.loads(_site_json.read_text(encoding="utf-8")) if _site_json.exis
 SITE_FACTS = SITE_CFG.get("facts", "")
 SITE_FACTS_LINE = f"- {SITE_FACTS}\n" if SITE_FACTS else ""
 PLAIN_MARKUP = SITE_CFG.get("plain_markup", False)
+REAL_AUTHOR = SITE_CFG.get("real_author", False)  # the byline is a real person, not an editorial team
+REAL_AUTHOR_LINE = "- The byline is a REAL person. Never invent past projects, employers, teams, or opinions for them.\n" if REAL_AUTHOR else ""
+BYLINE_NOTE = ("under a real person's byline, and that person has not described any of these experiences" if REAL_AUTHOR else
+               "under the site's editorial-team byline, with no professional license or career history behind it")
 NEWS_EVERY = SITE_CFG.get("news_every", 6)  # evergreen gets ~8x the search impressions of news
 
 GH_HEADERS = {
@@ -228,10 +232,10 @@ SITE_PERSONAS = {
     },
     "gamedevproducer": {
         "tone": (
-            "You are an indie game producer and former AAA studio project manager with 14 years in the "
-            "games industry. You write for people who want to make games -- not just dream about it. "
-            "You are honest about the business realities, the technical tradeoffs, and the things that "
-            "actually ship successful games vs the ones that die in development. No hype, no gatekeeping."
+            "Write for people who want to make games, not just dream about them, in a direct, practical production voice. "
+            "Be honest about business realities, technical tradeoffs, and what separates games that ship from games that die in development. "
+            "No hype, no gatekeeping. The byline belongs to a real producer, so never write in the first person about experiences, "
+            "projects, teams, hires, meetings or results: give the lesson directly, or use a clearly hypothetical example or a cited public postmortem."
         ),
         "ymyl": False,
         "disclaimer": "",
@@ -935,7 +939,7 @@ Writing rules (follow every one):
 - Be specific only with things you are sure are true: real product and program names, official form numbers, thresholds, steps, and where to go. "Call the number on the back of your card and ask for X" beats "contact your provider." Never gesture at unnamed evidence ("studies show", "experts say", "research suggests"); either name the source precisely or state the point plainly as guidance.
 - Answer the reader's main question within the first three sentences, then go deeper. No warm-up paragraph.
 - Add something the top search results usually lack: a decision rule ("if X, do Y"), a worked calculation with stated assumptions, the exact order of steps with what can go wrong at each, or who should NOT do this and why.
-- Never invent personal anecdotes, clients, patients, reader emails, conversations, or events, and never claim the author did, saw, tested, or experienced anything specific. General professional judgment is fine ("a common mistake is...", "most people in this situation..."). If a scenario helps, label it clearly as a hypothetical, starting the paragraph with "**Illustration:**". Make sections practical with concrete, verifiable detail instead.
+{REAL_AUTHOR_LINE}- Never invent personal anecdotes, clients, patients, reader emails, conversations, or events, and never claim the author did, saw, tested, or experienced anything specific. General professional judgment is fine ("a common mistake is...", "most people in this situation..."). If a scenario helps, label it clearly as a hypothetical, starting the paragraph with "**Illustration:**". Make sections practical with concrete, verifiable detail instead.
 - Never write in the first person (no "I", "I'll be honest", "let me walk you through", "what surprised me", "here's what I tell people"). Any example about a person must be clearly hypothetical and start with "For example, suppose"; never give an example person a name, a city and an outcome as if it happened.
 - Only attribute a statistic to a named organization if the Sources section links that organization's specific report. Otherwise state the point without the figure or the name.
 - The title and meta description may only use place names, numbers and deadlines that appear in the article body.
@@ -1840,7 +1844,7 @@ def _depersona(content: str, niche: str) -> str:
     try:
         client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
         prompt = (
-            f"This {niche} article is published under the site's editorial-team byline, with no professional license or career history behind it. Return ONLY a JSON array of "
+            f"This {niche} article is published {BYLINE_NOTE}. Return ONLY a JSON array of "
             "edits, each {\"find\": <one complete sentence copied exactly>, \"replace\": <rewritten complete sentence, or \"\" to delete>}. "
             "Edit only sentences that use first-person voice (such as 'I'll be honest', 'let me walk you through', 'I always tell people', 'what surprised me'), that describe an example person in a named place as if it really happened, or where the writer claims personal professional experience, credentials, clients, patients, cases, "
             "or a personal story, and case studies about specific named readers, clients, or pets. Rewrite them as general guidance "
@@ -1985,7 +1989,8 @@ def publish_site(site_name: str, count: int, dry_run: bool = False):
             persona = _site_authors[(voice_offset + i - 1) % len(_site_authors)]
             # no cross-site contributor voice layered on the site author
             voice = {"name": persona["name"], "bio": persona.get("bio", ""),
-                     "style": "Write in a clear, practical voice. Do not invent personal anecdotes."}
+                     "style": "Write in a direct, practical, production-focused voice. Do not invent personal anecdotes." if REAL_AUTHOR
+                     else "Write in a clear, practical voice. Do not invent personal anecdotes."}
         else:
             persona  = {"name": voice["name"], "bio": voice["bio"]}
 
