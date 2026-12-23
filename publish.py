@@ -1901,7 +1901,7 @@ def publish_site(site_name: str, count: int, dry_run: bool = False):
     keywords       = load_keywords(repo)
     published      = get_published_slugs(repo)
     ymyl           = SITE_PERSONAS.get(repo, {}).get("ymyl", False)
-    disclaimer     = SITE_PERSONAS.get(repo, {}).get("disclaimer", "")
+    disclaimer     = SITE_CFG.get("disclaimer", SITE_PERSONAS.get(repo, {}).get("disclaimer", ""))
     # Round-robin offset: continues rotation from where previous publish runs left off
     voice_offset   = len(published)
 
