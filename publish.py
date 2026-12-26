@@ -893,12 +893,20 @@ def _feed_brief(scope_lead: str, scope: str, recent_topics, current_date: str):
     return None
 
 
+def _latest_year_rule(now) -> str:
+    if now.month >= 11:
+        return (f"{now.year + 1} may be mentioned only for figures, rules or deadlines already announced for that year, and always labeled {now.year + 1}. "
+                f"Never reference a year later than {now.year + 1}.")
+    return f"Never reference a year later than {now.year}."
+
+
 def generate_article(keyword: str, site_config: dict, persona: dict, priority: str, voice_style: str = "", stats_mode: bool = False) -> dict:
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
 
     _now          = datetime.now(timezone.utc)
     _current_date = _now.strftime("%B %Y")
     _current_year = _now.year
+    _year_rule    = _latest_year_rule(_now)
 
     niche         = site_config["niche"]
     affiliate_note = site_config.get("affiliate_note", "")
@@ -961,7 +969,7 @@ Temporal context (critical):
 - Today is {_current_date}. The current year is {_current_year}.
 - Do NOT cite a specific past year (e.g. "in 2024") as if it describes the present. If you mean now, it is {_current_year}.
 - Prefer "currently", "today", or "as of this year", or omit the year entirely, rather than pinning a stale year.
-- Never reference a year later than {_current_year}.
+- {_year_rule}
 
 Writing rules (follow every one):
 - Write like a knowledgeable human with opinions, not a neutral summarizer. Where the evidence supports it, take a clear stance and say who it applies to. Readers trust a writer who commits.
@@ -1727,7 +1735,7 @@ When done researching, output ONLY a JSON object (no prose before or after):
 
     system = f"""{tone}
 
-You are writing a TIMELY, topical article (not an evergreen how-to). Today is {current_date}. The current year is {current_year}. Never reference a year later than {current_year}.
+You are writing a TIMELY, topical article (not an evergreen how-to). Today is {current_date}. The current year is {current_year}. {_latest_year_rule(now)}
 {voice_note}
 - Never write in the first person (no "I", "I'll be honest", "let me walk you through", "what surprised me", "here's what I tell people"). Any example about a person must be clearly hypothetical and start with "For example, suppose"; never give an example person a name, a city and an outcome as if it happened.
 - Only attribute a statistic to a named organization if the Sources section links that organization's specific report. Otherwise state the point without the figure or the name.
