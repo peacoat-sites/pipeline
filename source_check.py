@@ -291,6 +291,7 @@ _REPAIR = """These parts of an article titled "{title}" state prices or statisti
 Rules:
 - Use a figure only if a PASSAGE below states it for the same thing. Then keep it exactly as the passage gives it and link the page inline: [a few natural words](url). Figures from "checked official figures for this site" may stay without a link.
 - Otherwise take the figure out and keep the practical point in plain words. Don't swap a figure for vague filler ("a significant amount", "varies widely") and don't add new claims.
+- When the problem says the passages don't state something (which plans, places or people a rule covers, for example), leave that detail out. Don't restate it in softer words.
 - If nothing useful is left, return "".
 - A table must stay a Markdown table with the same columns, or lose the column or rows that hold unsupported figures. If too little is left for a table, return one or two sentences, or "".
 - ARTICLE shows the whole text. If another sentence or heading in it stops making sense after your change ("that number", "the figures above", a cost question the answer no longer answers), fix it under "also": "find" is that sentence copied exactly, "replace" is the new version or "".

@@ -1017,7 +1017,7 @@ Loose structure (vary it -- do not make every article identical):
 - {_TAKEAWAYS_SPEC}
 - Near the end, add a short FAQ: 4-5 real questions readers actually ask, each as an H3 ending in a question mark, with a direct 1-3 sentence answer. (Keep these -- they power our FAQ feature.)
 - Include a "## Sources" section before the FAQ or after the last main section. List 3-5 real, authoritative resources a reader can look up (government agencies, standards bodies, named manufacturer guides, well-known reference organizations). Name the organization and the specific resource. Every entry must be a specific source a reader could find online; never a generic pointer such as \"your local building department\", \"your state agency\", or \"the manufacturer's data sheet for your product\". Never invent a paper title, author, or year; if you only know the organization, name just the organization. Format: "- [Source name]: [brief description]".
-- Where it genuinely helps, include one or two worked examples, each starting with "**Example:**", using clearly stated assumptions and arithmetic the reader can check. Never present an example as a real person, reader, client, test, or study.
+- Where it genuinely helps, include one or two worked examples, each starting with "**Example:**", using clearly stated assumptions and arithmetic the reader can check by hand (add, subtract, multiply, divide). Never state a loan payment, payoff time, total interest or compound growth you'd need a formula for; point to a calculator instead. Never present an example as a real person, reader, client, test, or study.
 - Close naturally -- no "Conclusion" or "Summary" heading, and do not restate everything.
 
 {stats_instruction}
