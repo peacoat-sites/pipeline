@@ -1319,10 +1319,19 @@ _FAQ_STRIP_RE = re.compile(
     r'[\s\S]*?'
     r'(?=\n#{1,2}[ \t]|\n---\n|\n\*Photo:|\Z)', re.IGNORECASE)
 
+_QUESTION_RUN_RE = re.compile(r'(?:\n###[ \t]+[^\n]+\?[ \t]*\n(?:(?!\n#{1,6}[ \t]|\n---[ \t]*\n|\n\*Photo:)[\s\S])*){3,}')
+
 def _strip_faq_body(content):
     """Remove the inline FAQ section (## FAQ + ### Q&A) from the body. Stops at the next
     top-level heading, an hr, the photo credit, or end — so closing prose/credits survive."""
-    return _FAQ_STRIP_RE.sub('\n', content, count=1)
+    content = _FAQ_STRIP_RE.sub('\n', content, count=1)
+    # The writer sometimes leaves the FAQ heading out. Drop the questions only where an FAQ sits: next to Sources or at the end.
+    m = _QUESTION_RUN_RE.search(content)
+    if m and m.group(0).count("\n### ") <= 6:
+        before = re.findall(r"(?m)^## (.+)$", content[:m.start()])
+        if (before and before[-1].startswith("Sources")) or re.match(r"\s*(?:\Z|---|\*Photo:|## Sources)", content[m.end():]):
+            content = content[:m.start()] + "\n" + content[m.end():]
+    return content
 
 def _whole_sentences(t, limit=600):
     """Shorten to the last full sentence inside the limit, never mid-sentence."""

@@ -182,7 +182,7 @@ def _fig_rx(fig):
     raw, unit = m.group(1).rstrip(",").replace(",", ""), m.group(2)
     if re.search(r"%|percent", f):
         whole = re.sub(r"\.0+$", "", raw)
-        return re.compile(rf"(?<![\d.]){re.escape(whole)}(?:\.0+)?\s?(?:%|percent|per cent|(?:-| to | and )\d[\d.]*\s?(?:%|percent))", re.I)
+        return re.compile(rf"(?<![\d.]){re.escape(whole)}(?:\.0+)?\s?(?:%|percent|per cent|(?:-| to | and | or )\d[\d.]*\s?(?:%|percent))", re.I)
     if re.search(r"x$|times", f):
         return re.compile(rf"(?<![\d.]){re.escape(raw)}(?:x\b| times|(?:-| and | to )\d[\d.]* times)", re.I)
     val = float(raw) * _SCALE.get(unit, 1)
