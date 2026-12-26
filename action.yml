@@ -15,7 +15,7 @@ runs:
         python-version: '3.11'
 
     - shell: bash
-      run: pip install -q anthropic requests PyNaCl pillow
+      run: pip install -q anthropic requests PyNaCl pillow pypdf
 
     - shell: bash
       env:

@@ -28,6 +28,7 @@ import io
 import hashlib
 import anthropic
 import enrich
+import source_check
 import own_image
 from datetime import datetime, timezone
 from pathlib import Path
@@ -925,6 +926,13 @@ def generate_article(keyword: str, site_config: dict, persona: dict, priority: s
             "Do not make guarantees or quote specific dollar figures as typical outcomes."
         )
 
+    figures = source_check.research(keyword, _current_date, ANTHROPIC_API_KEY, ymyl or SITE_CFG.get("official_sources", False))
+    figures_note = ("**Prices and statistics:** every price, percentage and statistic is compared with the pages the article links to, and an article with an unsupported one is not published. "
+                    + (("Use only the figures below, each already confirmed on its page. Link the page listed with the figure, inline and at the exact address given, wherever you use it (that page, even when the figure names another organization). Keep the figure exact, and say whose number it is when it comes from a company that sells the service. "
+                        f"Leave out any that don't help the reader.\n{figures}\n") if figures else
+                       "You have no price or statistics research for this topic, so don't state typical prices, rates, percentages or study findings from memory. Explain what drives the number and where the reader can get a current one. ")
+                    + "Worked examples may use assumed numbers if they start with \"**Example:**\" and say what is assumed.")
+
     voice_instruction = f"\n## Your writing voice for this article:\n{voice_style}\n" if voice_style else ""
 
     if True:  # no stats-led mode or charts (no research step to verify figures)
@@ -1005,7 +1013,7 @@ Loose structure (vary it -- do not make every article identical):
 - Open without a heading, and vary how you open (see the writing rules).
 - Cover the topic across a handful of H2 sections, but vary how many, how long they run, and how you approach each. Some can be a few tight paragraphs; let one go deeper.
 - Where it genuinely helps, include a step-by-step walkthrough or a comparison, but do not force a list onto everything.
-- When the subject involves costs, numbers, timelines, dosages, or options that differ, present that comparison as a Markdown table (a header row, a separator row of dashes like | --- | --- |, then data rows) instead of burying the figures in prose. A concrete data table with real, specific numbers (price or cost ranges, nutrition or dosage values, side-by-side options, timelines by scenario) is one of the strongest signals of original, useful content. Include one such table whenever the topic genuinely supports it, but never invent a table for a subject that has no natural tabular data.
+- When the subject involves costs, numbers, timelines, dosages, or options that differ, present that comparison as a Markdown table (a header row, a separator row of dashes like | --- | --- |, then data rows) instead of burying the figures in prose. A concrete table of real values or side-by-side options is one of the strongest signals of original, useful content. Include one such table whenever the topic genuinely supports it, but never invent a table for a subject that has no natural tabular data. Prices, rates and statistics go in a table only if they come from the figures or facts you were given; otherwise compare features, steps or timing instead.
 - {_TAKEAWAYS_SPEC}
 - Near the end, add a short FAQ: 4-5 real questions readers actually ask, each as an H3 ending in a question mark, with a direct 1-3 sentence answer. (Keep these -- they power our FAQ feature.)
 - Include a "## Sources" section before the FAQ or after the last main section. List 3-5 real, authoritative resources a reader can look up (government agencies, standards bodies, named manufacturer guides, well-known reference organizations). Name the organization and the specific resource. Every entry must be a specific source a reader could find online; never a generic pointer such as \"your local building department\", \"your state agency\", or \"the manufacturer's data sheet for your product\". Never invent a paper title, author, or year; if you only know the organization, name just the organization. Format: "- [Source name]: [brief description]".
@@ -1015,6 +1023,7 @@ Loose structure (vary it -- do not make every article identical):
 {stats_instruction}
 **Timing:** Mention dates only where figures change over time (annual limits, rates, deadlines), and then say which year they apply to. Do not add "as of" stamps as decoration.
 
+{figures_note}
 {_site_tools_note()}
 Write with the judgment and practical detail of an experienced practitioner, without claiming personal experiences.
 
@@ -1291,7 +1300,12 @@ def _inject_internal_links(content: str, published, url_prefix: str = "/", max_l
             if slug in used:
                 continue
             m = re.search(pat, line)
-            if not m:
+            # a page about Part D must not be linked from words about Part A
+            _named = re.search(r"(?:^|-)(part|plan|schedule|form|section|title)-([a-z]|\d[\w]*)(?:-|$)", slug)
+            if m and _named and not re.search(rf"(?i)\b{_named.group(1)}\s+{_named.group(2)}\b", m.group(1)):
+                continue
+            # "Medicare Part" in "Medicare Part B" is half a name, not a phrase
+            if not m or (re.search(r"(?i)\b(?:part|plan|section|form|class|type|schedule|title|chapter)$", m.group(1)) and re.match(r"\s+(?:[A-Z]\b|\d)", line[m.end(1):])):
                 continue
             lines[li] = line[:m.start(1)] + f"[{m.group(1)}]({url_prefix}{slug}/)" + line[m.end(1):]
             used.add(slug); linked += 1
@@ -1816,40 +1830,7 @@ def _voice_hit(content: str) -> bool:
     return False
 
 
-_ORG_RX = re.compile(r"(?:Institute|Association|Council|Bureau|Department|Administration|University|Journal|Research|CDC|NHTSA|IIHS|Verisk|IBHS|NAIC|FEMA|NerdWallet|Bankrate|J\.D\. Power|Consumer Reports|Gallup|Pew|RAND|Harvard|Stanford|Mayo Clinic|AVMA|AAHA|ASPCA|CMS|IRS|SBA|CFPB|NREL|SEIA)")
-_STATVERB_RX = re.compile(r"\b(?:according to|data from|reports? that|found that|shows? that|survey|study|studies|analysis)\b", re.I)
 _SENSITIVE_RX = re.compile(r"(?i)depress|antidepress|suicid|self-harm|anxiety|panic|ptsd|trauma|grief|mental health|psychiatr|bipolar|eating disorder|addiction|overdose|cancer|chemo|dementia|seizure|poison|toxic|emergency")
-
-
-def _stat_gate(content: str, niche: str) -> str:
-    """Gate: statistics credited to a named organization without a link to that organization get the figure and attribution removed. Fails open."""
-    linked = " ".join(re.findall(r"\[[^\]]*\]\(([^)]+)\)", content)).lower() + " " + " ".join(re.findall(r"\[([^\]]*)\]\(", content)).lower()
-    hits = []
-    for sent in re.split(r"(?<=[.!?])\s+", content):
-        if "](" in sent or not re.search(r"\d", sent) or not _STATVERB_RX.search(sent):
-            continue
-        orgs = _ORG_RX.findall(sent)
-        if orgs and not any(o.lower().replace(".", "") in linked.replace(".", "") for o in orgs):
-            hits.append(sent.strip())
-    if not hits:
-        return content
-    try:
-        prompt = (f"These sentences from a {niche} article credit a statistic to a named organization, but the article does not link that organization's report. "
-                  "For each, return a rewrite that keeps the practical point but removes the specific figure and the organization's name, or \"\" to delete it if nothing useful remains. "
-                  "Do not add new facts. No em dashes. Return ONLY a JSON array of {\"find\": <sentence copied exactly>, \"replace\": <rewrite>}.\n\n" + "\n".join(f"- {h}" for h in hits[:15]))
-        msg = _llm(model=WRITER_MODEL, max_tokens=2000, messages=[{"role": "user", "content": prompt}])
-        m = re.search(r"\[.*\]", msg.content[0].text, re.S)
-        edits = json.loads(m.group(0)) if m else []
-        applied = 0
-        for e in edits[:15]:
-            f, r = e.get("find", ""), e.get("replace", "")
-            if f and isinstance(r, str) and content.count(f) == 1:
-                content = content.replace(f, r)
-                applied += 1
-        print(f"    Stat gate: {applied}/{len(hits)} unlinked attributed stats fixed")
-    except Exception as ex:
-        print(f"    Stat gate skipped: {ex}")
-    return content
 
 
 _US_STATES = ("Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming")
@@ -1877,13 +1858,19 @@ def _dedupe_sentences(content: str) -> str:
             k = re.sub(r"\W+", " ", s).strip().lower()
             if out and len(k) > 25:
                 pk = re.sub(r"\W+", " ", out[-1]).strip().lower()
-                if k in pk or pk in k:
+                if len(pk) > 25 and (k in pk or pk in k):
                     if len(k) > len(pk):
                         out[-1] = s
                     continue
             out.append(s)
         return " ".join(out)
     return "\n".join(fix(l) if l and not l.lstrip().startswith(("#", "|", "-", "*", "<", "{{")) else l for l in content.split("\n"))
+
+def _json_list(raw):
+    """The JSON array in a reply, ignoring any text around it."""
+    at = raw.find("[")
+    return json.JSONDecoder(strict=False).raw_decode(raw[at:])[0] if at >= 0 else []
+
 
 def _depersona(content: str, niche: str) -> str:
     """Gate: if first-person professional experience survived the fact-check, rewrite only those sentences. Fails open."""
@@ -1899,13 +1886,12 @@ def _depersona(content: str, niche: str) -> str:
             "with the same practical meaning, or as a clearly hypothetical example starting 'For example,'. Every replace must be a "
             "complete grammatical sentence. Keep facts, numbers, and markdown unchanged. No em dashes. Return [] if nothing qualifies.\n\nARTICLE:\n" + content)
         msg = _llm(model=WRITER_MODEL, max_tokens=3000, messages=[{"role": "user", "content": prompt}])
-        m = re.search(r"\[.*\]", msg.content[0].text, re.S)
-        edits = json.loads(m.group(0)) if m else []
+        edits = _json_list(msg.content[0].text)
         applied = 0
         for e in edits[:20]:
             f, r = e.get("find", ""), e.get("replace", "")
             if f and isinstance(r, str) and content.count(f) == 1:
-                content = content.replace(f, r)
+                content = content.replace(f, source_check.keep_marker(f, r))
                 applied += 1
         print(f"    De-persona: {applied}/{len(edits)} edits applied")
     except Exception as ex:
@@ -1935,18 +1921,33 @@ def _fact_check(content: str, niche: str) -> str:
         msg = _llm(model=WRITER_MODEL, max_tokens=3000,
                                      messages=[{"role": "user", "content": prompt}])
         raw = msg.content[0].text
-        m = re.search(r"\[.*\]", raw, re.S)
-        edits = json.loads(m.group(0)) if m else []
+        edits = _json_list(raw)
         applied = 0
         for e in edits[:15]:
             f, r = e.get("find", ""), e.get("replace", "")
             if f and isinstance(r, str) and content.count(f) == 1:
-                content = content.replace(f, r)
+                content = content.replace(f, source_check.keep_marker(f, r))
                 applied += 1
         print(f"    Fact-check: {applied}/{len(edits)} edits applied")
     except Exception as ex:
         print(f"    Fact-check skipped: {ex}")
     return content
+
+def _hold(repo, keyword, article, category, persona, ymyl, disclaimer, problems):
+    """Save an article that failed the source check as an unpublished draft, with the reasons, and say so in the run summary."""
+    slug = keyword_to_slug(keyword)
+    article = {**article, "content": _render_charts(_render_takeaways(article["content"]))}
+    md = build_markdown(keyword, article, None, categories=[category], tags=[], persona=persona, ymyl=ymyl, disclaimer=disclaimer,
+                        title_override=(article.get("title") or keyword))
+    md = md.replace("\ndraft: false\n", "\ndraft: true\nheld: " + json.dumps("; ".join(problems)[:600], ensure_ascii=False) + "\n", 1)
+    ok = commit_to_github(repo, slug + ".md", normalize_amazon_tags(md), f"[CF-Pages-Skip] Hold, needs sources: {keyword}")
+    print(f"    HELD, not published (draft {'saved' if ok else 'NOT saved'}): {keyword}")
+    for p in problems:
+        print(f"      - {p}")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(f"### Held: {keyword}\n" + "".join(f"- {p}\n" for p in problems))
+
 
 def publish_site(site_name: str, count: int, dry_run: bool = False):
     if site_name not in SITES:
@@ -2004,10 +2005,11 @@ def publish_site(site_name: str, count: int, dry_run: bool = False):
         print(f"  Next up: {', '.join(k.get('keyword', '') for k in unpublished[:3])}")
         return
 
+    # One spare topic, used if an article is held for missing sources.
     # Intent-duplicate guard: skip keywords whose reader question an existing article already answers
     to_publish, _pool, _checks = [], set(published), 0
     for _kw in unpublished:
-        if len(to_publish) >= count or _checks >= count + 25:
+        if len(to_publish) >= count + 1 or _checks >= count + 25:
             break
         _checks += 1
         _m = _intent_dup(_kw.get("keyword", ""), _pool)
@@ -2027,6 +2029,8 @@ def publish_site(site_name: str, count: int, dry_run: bool = False):
     _site_authors = json.loads(_af.read_text(encoding="utf-8")) if _af.exists() else []
 
     for i, kw_row in enumerate(to_publish, 1):
+        if len(new_urls) >= count:
+            break
         keyword  = kw_row.get("keyword", "")
         category = kw_row.get("category", niche)
         priority = kw_row.get("priority", "medium").lower()
@@ -2085,7 +2089,21 @@ def publish_site(site_name: str, count: int, dry_run: bool = False):
                 article["content"] = enrich.link_sources(article["content"], keyword, ANTHROPIC_API_KEY)
             except Exception as _se:
                 print(f"    Sources linking skipped ({_se})")
-            article["content"] = _stat_gate(article["content"], niche)
+            _title = keyword if topical else (article.get("title") or keyword)
+            article["content"], _problems = source_check.check(article["content"], _title, [keyword, _title], ANTHROPIC_API_KEY, SITE_FACTS)
+            _t, article["description"] = _ground_meta(_title, article.get("description", ""), article["content"])
+            if set(source_check.figures(_t)) - set(source_check.figures(article["content"])):
+                if topical:
+                    _problems.append(f"The title has a figure the article doesn't support: {_t}")
+                else:
+                    article["title"] = ""
+            elif not topical and article.get("title"):
+                article["title"] = _t
+            if len(re.findall(r"(?m)^#{2,3} ", article["content"])) < 3:
+                _problems.append("The draft isn't a full article")
+            if _problems:
+                _hold(repo, keyword, article, category, persona, ymyl, disclaimer, _problems)
+                continue
 
             # Evergreen: use the article's subject-accurate image query (set post-generation)
             if not topical and not img_query:
