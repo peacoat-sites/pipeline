@@ -310,7 +310,7 @@ def _clip_desc(t: str, limit: int = 160) -> str:
         return t
     cut = t[:limit + 1]
     ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", cut)]
-    if ends and ends[-1] >= 70:
+    if ends and ends[-1] >= 45:
         return cut[:ends[-1]]
     cut = cut[:limit].rsplit(" ", 1)[0]
     i = max(cut.rfind(", "), cut.rfind("; "))
@@ -319,7 +319,7 @@ def _clip_desc(t: str, limit: int = 160) -> str:
         j = cut.rfind(", ")
         if j > 0 and len(cut[j + 2:].split()) <= 5 and not re.search(r"\b(and|or)\b", cut[j:]):
             cut = cut[:j] + " and " + cut[j + 2:]
-    return re.sub(r"(?:[\s,;:]+(?:and|or|the|a|an|to|of|for|with|in|on|your|that|so|how|what|by|from))+$", "", cut).rstrip(" ,;:") + "."
+    return re.sub(r"(?:[\s,;:]+(?:and|or|the|a|an|to|of|for|with|in|on|your|that|so|how|what|by|from|without|than|as|at|if|when|while|because|which|can|is|are|careful))+$", "", cut).rstrip(" ,;:") + "."
 
 
 def _normalize_faq(content: str) -> str:
