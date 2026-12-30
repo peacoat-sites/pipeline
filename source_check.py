@@ -261,12 +261,26 @@ def _judge(title, todo, pages, facts, log):
     return verdict
 
 
+_LEFTOVER = re.compile(
+    r"\b(?:not|isn't|is not|aren't|are not|wasn't) (?:specified|stated|mentioned|provided|listed|given|covered|addressed) (?:in|by) (?:the |our |these |this )?(?:article|sources?|research|passages?|text)\b"
+    r"|\bnothing in (?:the|our|this) (?:research|sources?|passages?|material)\b"
+    r"|\b(?:research|sources?|passages?|text|facts) (?:I was |we were )?(?:provided|supplied|given to (?:me|us))\b"
+    r"|\bconfirmed facts\b|\bas an AI\b|\[?RELATED: |\[(?:Picture|Image|Photo|Insert|Link|Citation|Source needed|TODO)\b[^\]\n]*\](?!\()|\bTKTK\b", re.I)
+
+
+def leftovers(content):
+    """Lines that talk about our own research, or that are placeholders nobody filled in."""
+    return [{"text": line.strip(), "kind": "text", "why": "this is a drafting note or an empty placeholder, not something for the reader; cut it, or rewrite the line without it"}
+            for line in content.split("\n") if _LEFTOVER.search(line)]
+
+
 def review(content, title, facts, log, passed=None):
     """(unsupported units, number of supported ones). Text that already passed keeps its verdict."""
     passed = {} if passed is None else passed
     us, pages = units(content), load_pages(_links(content))
+    notes = leftovers(content)
     if not us:
-        return [], 0
+        return notes, 0
     verdict = {i: (passed[u["text"]], "") for i, u in enumerate(us) if u["text"] in passed}
     todo = [(i, u) for i, u in enumerate(us) if i not in verdict]
     if todo:
@@ -283,7 +297,7 @@ def review(content, title, facts, log, passed=None):
             good += 1
             continue
         bad.append({**u, "why": f"{', '.join(gone[:6])} not on a linked page" if gone else why})
-    return bad, good
+    return bad + [n for n in notes if not any(n["text"] in b["text"] or b["text"] in n["text"] for b in bad)], good
 
 
 _REPAIR = """These parts of an article titled "{title}" state prices or statistics that the pages it links to do not back up. Rewrite each one so that nothing unsupported remains.
