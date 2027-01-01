@@ -10,6 +10,7 @@ A topic without good sources is set aside before it's written. An article that f
 import os
 import re
 import sys
+import time
 import json
 import random
 import argparse
@@ -280,18 +281,19 @@ def _slug_tokens(slug: str) -> frozenset:
 # ── PUBLISHED KEYWORD TRACKING ────────────────────────────────────────────────
 
 def get_published_slugs(repo: str) -> set:
-    """Fetch list of already-published article filenames from GitHub."""
-    try:
-        r = requests.get(
-            f"https://api.github.com/repos/{GITHUB_ORG}/{repo}/contents/content/posts",
-            headers=GH_HEADERS,
-            timeout=15
-        )
-        if r.status_code == 200:
-            return {f["name"].replace(".md", "") for f in r.json() if isinstance(f, dict)}
-    except Exception:
-        pass
-    return set()
+    """Article filenames already in the repo. Stops the run if GitHub can't say: an empty list would make every topic look new."""
+    for wait in (5, 20, 0):
+        try:
+            r = requests.get(f"https://api.github.com/repos/{GITHUB_ORG}/{repo}/contents/content/posts", headers=GH_HEADERS, timeout=30)
+            if r.status_code == 200:
+                slugs = {f["name"].replace(".md", "") for f in r.json() if isinstance(f, dict)}
+                if slugs:
+                    return slugs
+            why = f"HTTP {r.status_code}"
+        except requests.RequestException as e:
+            why = type(e).__name__
+        time.sleep(wait)
+    sys.exit(f"Could not read the published articles from GitHub ({why}), so nothing was written")
 
 
 def keyword_to_slug(keyword: str) -> str:
@@ -659,18 +661,20 @@ affiliate_disclosure: {"true" if AMAZON_TRACKING_ID else "false"}
 
 # ── GITHUB COMMIT ─────────────────────────────────────────────────────────────
 
+def _require_new(repo: str, filename: str):
+    """An article file is only ever created, never replaced."""
+    r = requests.get(f"https://api.github.com/repos/{GITHUB_ORG}/{repo}/contents/content/posts/{filename}", headers=GH_HEADERS, timeout=30)
+    if r.status_code != 404:
+        raise RuntimeError(f"{filename} already exists or could not be checked (HTTP {r.status_code}); not overwriting it")
+
+
 def commit_to_github(repo: str, filename: str, content: str, message: str) -> bool:
     url = f"https://api.github.com/repos/{GITHUB_ORG}/{repo}/contents/content/posts/{filename}"
-    sha = None
-    r = requests.get(url, headers=GH_HEADERS)
-    if r.status_code == 200:
-        sha = r.json()["sha"]
+    _require_new(repo, filename)
     payload = {
         "message": message,
         "content": base64.b64encode(content.encode()).decode(),
     }
-    if sha:
-        payload["sha"] = sha
     r = requests.put(url, headers=GH_HEADERS, json=payload, timeout=30)
     return r.status_code in [200, 201]
 
@@ -694,62 +698,6 @@ def submit_sitemap(domain: str):
     r = requests.put(url, headers={"Authorization": f"Bearer {token}"}, timeout=15)
     print(f"  Sitemap: {'submitted' if r.status_code in [200,204] else 'skipped (' + str(r.status_code) + ')'}")
 
-
-# ── GSC INDEXING API SUBMISSION ───────────────────────────────────────────────
-# Submits newly created article URLs to Google's Indexing API so they begin
-# indexing shortly after publication, instead of waiting for the daily backfill.
-# NOTE: the Indexing API quota is 200 requests/day PER Google Cloud project, and
-# all sites share one project — so this is rate-limit aware: it stops cleanly on
-# 429/403 (quota) and lets the daily backfill task pick up anything it skips.
-
-def _indexing_access_token():
-    refresh = os.environ.get("GSC_INDEXING_TOKEN", "")
-    cid     = os.environ.get("GOOGLE_CLIENT_ID", "")
-    csec    = os.environ.get("GOOGLE_CLIENT_SECRET", "")
-    if not (refresh and cid and csec):
-        return None
-    try:
-        r = requests.post("https://oauth2.googleapis.com/token", data={
-            "client_id":     cid,
-            "client_secret": csec,
-            "refresh_token": refresh,
-            "grant_type":    "refresh_token",
-        }, timeout=15)
-        if r.status_code == 200:
-            return r.json().get("access_token")
-        print(f"  Indexing: token exchange failed ({r.status_code})")
-    except Exception as e:
-        print(f"  Indexing: token error {e}")
-    return None
-
-
-def submit_to_indexing(urls: list):
-    """Submit new article URLs to the Google Indexing API (shared 200/day quota)."""
-    urls = [u for u in urls if u]
-    if not urls:
-        return
-    token = _indexing_access_token()
-    if not token:
-        print("  Indexing: skipped (no GSC_INDEXING_TOKEN)")
-        return
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-    ok = 0
-    for u in urls:
-        try:
-            r = requests.post(
-                "https://indexing.googleapis.com/v3/urlNotifications:publish",
-                headers=headers, json={"url": u, "type": "URL_UPDATED"}, timeout=15,
-            )
-            if r.status_code == 200:
-                ok += 1
-            elif r.status_code in (429, 403) and ("quota" in r.text.lower() or "rateLimit" in r.text):
-                print(f"  Indexing: daily quota reached after {ok} URLs (daily task will catch the rest)")
-                break
-            else:
-                print(f"  Indexing: {r.status_code} for {u}")
-        except Exception as e:
-            print(f"  Indexing: error {e}")
-    print(f"  Indexing: submitted {ok}/{len(urls)} new URLs to Google")
 
 # ── KEYWORD LOADER ────────────────────────────────────────────────────────────
 
@@ -1105,6 +1053,7 @@ def _publish_article(site, repo, keyword, category, article, persona, ymyl, disc
     print(f"    Image: {image['url'] if image else 'none'}")
     md = normalize_amazon_tags(build_markdown(keyword, {**article, "content": content}, image, categories=[category], tags=_pick_tags(title, article["description"]),
                                               persona=persona, ymyl=ymyl, disclaimer=disclaimer, title_override=title))
+    _require_new(repo, slug + ".md")
     done = False
     if blocks:
         try:
@@ -1197,7 +1146,6 @@ def publish_site(site_name: str, count: int, dry_run: bool = False):
             print(f"    Cost of this topic: ${llm.spent['usd'] - before:.3f}")
 
     submit_sitemap(site["domain"])
-    submit_to_indexing(new_urls)
     print(f"\nDone: {site_name}, {len(new_urls)} published, ${llm.spent['usd']:.3f} spent")
     if errors and not new_urls:
         sys.exit("Nothing published because of errors")
